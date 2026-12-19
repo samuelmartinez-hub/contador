@@ -76,6 +76,7 @@
 </div>
 
 <p id="estado"></p>
+<p id="escucha" class="ayuda"></p>
 
 <script>
 (function () {
@@ -156,9 +157,15 @@
     rec.interimResults = true;
     rec.maxAlternatives = 1;
 
+    var escucha = document.getElementById("escucha");
+
+    rec.onaudiostart = function () { escucha.textContent = "Micrófono conectado. Habla ahora."; };
+    rec.onspeechstart = function () { escucha.textContent = "Te oigo…"; };
+
     rec.onresult = function (ev) {
       for (var i = ev.resultIndex; i < ev.results.length; i++) {
         var texto = ev.results[i][0].transcript.toLowerCase();
+        escucha.textContent = "Entendí: «" + texto.trim() + "»";
         var coincidencias = texto.match(/(^|[^0-9a-záéíóúñ])(uno|1)(?![0-9a-záéíóúñ])/g);
         var total = coincidencias ? coincidencias.length : 0;
         var ya = contadas[i] || 0;
@@ -179,6 +186,12 @@
         escuchando = false;
         actualizarBoton();
         mostrar("No hay permiso para usar el micrófono. Permítelo en el candado de la barra de direcciones y vuelve a activarlo.", true);
+      } else if (ev.error === "network") {
+        escuchando = false;
+        actualizarBoton();
+        mostrar("El navegador no pudo conectarse al servicio de voz. Prueba con Google Chrome (Brave y otros navegadores no lo permiten) y revisa tu internet.", true);
+      } else if (ev.error === "no-speech") {
+        escucha.textContent = "No se oyó nada. Revisa que el micrófono correcto esté seleccionado.";
       } else if (ev.error === "audio-capture") {
         escuchando = false;
         actualizarBoton();
