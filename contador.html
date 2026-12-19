@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contador</title>
+<style>
+  :root {
+    --fondo: #e8edf0;
+    --tinta: #14212b;
+    --suave: #5b6b77;
+    --acento: #1f5fbf;
+    --mic: #c23b22;
+    --linea: #c9d3d9;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--fondo);
+    color: var(--tinta);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2rem;
+    padding: 1.5rem;
+  }
+  #numero {
+    font-size: clamp(7rem, 38vw, 22rem);
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+    margin: 0;
+    transition: color .15s ease, transform .15s ease;
+  }
+  #numero.pulso { color: var(--acento); transform: scale(1.04); }
+  .ayuda { color: var(--suave); font-size: 1.1rem; margin: 0; text-align: center; max-width: 36ch; }
+  .controles { display: flex; gap: .75rem; flex-wrap: wrap; justify-content: center; }
+  button {
+    font: inherit;
+    font-size: 1.05rem;
+    padding: .75rem 1.4rem;
+    border-radius: 6px;
+    border: 2px solid var(--tinta);
+    background: transparent;
+    color: var(--tinta);
+    cursor: pointer;
+  }
+  button:hover { background: rgba(20,33,43,.07); }
+  button:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+  #btnMic[aria-pressed="true"] { background: var(--mic); border-color: var(--mic); color: #fff; }
+  #estado { min-height: 1.5em; color: var(--suave); font-size: 1rem; margin: 0; text-align: center; }
+  #estado.error { color: var(--mic); font-weight: 600; }
+  #confirmar { display: none; align-items: center; gap: .75rem; flex-wrap: wrap; justify-content: center; }
+  #confirmar.visible { display: flex; }
+  @media (prefers-reduced-motion: reduce) { #numero { transition: none; } }
+</style>
+</head>
+<body>
+
+<h1 id="numero" aria-live="polite"></h1>
+
+<p class="ayuda">Pulsa la barra espaciadora o di «uno» para sumar 1.</p>
+
+<div class="controles">
+  <button id="btnMic" type="button" aria-pressed="false">Activar micrófono</button>
+  <button id="btnReset" type="button">Reiniciar</button>
+</div>
+
+<div id="confirmar" role="alert">
+  <span>¿Volver la cuenta a 0?</span>
+  <button id="si" type="button">Sí, reiniciar</button>
+  <button id="no" type="button">Cancelar</button>
+</div>
+
+<p id="estado"></p>
+
+<script>
+(function () {
+  var KEY = "contador-valor";
+  var cuenta = 0;
+  var numero = document.getElementById("numero");
+  var estado = document.getElementById("estado");
+  var btnMic = document.getElementById("btnMic");
+  var btnReset = document.getElementById("btnReset");
+  var confirmar = document.getElementById("confirmar");
+
+  // Recuperar la cuenta guardada (por si se recarga la página)
+  try {
+    var guardado = parseInt(localStorage.getItem(KEY), 10);
+    if (!isNaN(guardado)) cuenta = guardado;
+  } catch (e) {}
+
+  function pintar(pulso) {
+    numero.textContent = cuenta;
+    if (pulso) {
+      numero.classList.add("pulso");
+      setTimeout(function () { numero.classList.remove("pulso"); }, 150);
+    }
+    try { localStorage.setItem(KEY, String(cuenta)); } catch (e) {}
+  }
+
+  function sumar(n) {
+    cuenta += n;
+    pintar(true);
+  }
+
+  pintar(false);
+
+  // ---- Barra espaciadora ----
+  document.addEventListener("keydown", function (e) {
+    if (e.code === "Space" || e.key === " ") {
+      e.preventDefault();
+      if (!e.repeat) sumar(1);
+    }
+  });
+  document.addEventListener("keyup", function (e) {
+    if (e.code === "Space" || e.key === " ") e.preventDefault();
+  });
+
+  // Quitar el foco de los botones tras pulsarlos, para que la barra
+  // espaciadora nunca los active por accidente.
+  document.querySelectorAll("button").forEach(function (b) {
+    b.addEventListener("click", function () { b.blur(); });
+  });
+
+  // ---- Reiniciar (con confirmación dentro de la página) ----
+  btnReset.addEventListener("click", function () { confirmar.classList.add("visible"); });
+  document.getElementById("no").addEventListener("click", function () { confirmar.classList.remove("visible"); });
+  document.getElementById("si").addEventListener("click", function () {
+    cuenta = 0;
+    pintar(false);
+    confirmar.classList.remove("visible");
+  });
+
+  // ---- Voz ----
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var escuchando = false;
+  var rec = null;
+  var contadas = {}; // cuántos "uno" ya se sumaron por cada resultado
+
+  function mostrar(texto, esError) {
+    estado.textContent = texto;
+    estado.className = esError ? "error" : "";
+  }
+
+  if (!SR) {
+    btnMic.disabled = true;
+    mostrar("Tu navegador no soporta reconocimiento de voz. Abre este archivo con Google Chrome o Microsoft Edge.", true);
+  } else {
+    rec = new SR();
+    rec.lang = "es-CO";
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+
+    rec.onresult = function (ev) {
+      for (var i = ev.resultIndex; i < ev.results.length; i++) {
+        var texto = ev.results[i][0].transcript.toLowerCase();
+        var coincidencias = texto.match(/(^|[^0-9a-záéíóúñ])(uno|1)(?![0-9a-záéíóúñ])/g);
+        var total = coincidencias ? coincidencias.length : 0;
+        var ya = contadas[i] || 0;
+        if (total > ya) {
+          sumar(total - ya);
+          contadas[i] = total;
+        }
+      }
+    };
+
+    rec.onstart = function () {
+      contadas = {};
+      mostrar("Escuchando… di «uno».", false);
+    };
+
+    rec.onerror = function (ev) {
+      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+        escuchando = false;
+        actualizarBoton();
+        mostrar("No hay permiso para usar el micrófono. Permítelo en el candado de la barra de direcciones y vuelve a activarlo.", true);
+      } else if (ev.error === "audio-capture") {
+        escuchando = false;
+        actualizarBoton();
+        mostrar("No se detecta ningún micrófono.", true);
+      }
+      // "no-speech" y "aborted" son normales: se reinicia solo en onend
+    };
+
+    rec.onend = function () {
+      // El navegador corta la escucha cada cierto tiempo: se reactiva sola.
+      if (escuchando && location.protocol === "file:") {
+        // Desde un archivo local Chrome volvería a pedir permiso cada vez.
+        escuchando = false;
+        actualizarBoton();
+        mostrar("El micrófono se detuvo. Púlsalo para activarlo de nuevo. Para que no pida permiso cada vez, abre el contador desde localhost (te explico en el chat).", true);
+      } else if (escuchando) {
+        setTimeout(function () {
+          try { rec.start(); } catch (e) {}
+        }, 250);
+      }
+    };
+
+    btnMic.addEventListener("click", function () {
+      escuchando = !escuchando;
+      actualizarBoton();
+      if (escuchando) {
+        try { rec.start(); } catch (e) {}
+      } else {
+        rec.stop();
+        mostrar("Micrófono apagado.", false);
+      }
+    });
+  }
+
+  function actualizarBoton() {
+    btnMic.setAttribute("aria-pressed", escuchando ? "true" : "false");
+    btnMic.textContent = escuchando ? "Micrófono activado" : "Activar micrófono";
+  }
+})();
+</script>
+</body>
+</html>
